@@ -136,7 +136,7 @@ open SpeakerTest.xcodeproj
 
 <div align="center">
 
-**作者：[Ummooyaa](https://github.com/Ummooyaa)** · 原创项目，非 Fork
+**作者：[Ummooyaa](https://github.com/Ummooyaa)** · 原创项目，非 Fork · 由 Muse 协助开发
 
 为睡个好觉，也为听清好声音 🎶
 
