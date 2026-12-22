@@ -8,7 +8,46 @@
 [![Platform](https://img.shields.io/badge/平台-iOS%2017%2B-lightgrey)]()
 [![License](https://img.shields.io/badge/原创项目-非%20Fork-green)]()
 
+**[English](#english) · [中文](#中文)**
+
 </div>
+
+---
+
+<a id="english"></a>
+
+## English
+
+**SpeakerTest** is a lightweight iOS speaker test and tone generator app, built to hunt down room-mode bass boom — and to test your speakers, headphones, channels and phase while you're at it.
+
+It started with a mystery: bass from a bar 800 meters away boomed only inside my bedroom — inaudible on the ground floor, impossible to sleep through upstairs. The culprit was room modes (standing waves) amplifying the low frequencies. So I built this app to find exactly which frequencies resonate in the room, where the quietest spot is, and to run a full set of speaker and headphone tests.
+
+All sound is synthesized in real time with AVAudioEngine — no audio files, and the IPA is only tens of KB.
+
+### Features
+
+- 🎵 **Tone generator** — 20Hz–20kHz sine wave, with fine low-frequency control (log slider, ±0.5Hz steps) and room-mode presets
+- 📈 **Frequency sweep** — slow sweeps (default 20→200Hz / 30s) to find standing-wave peaks
+- 🎧 **Binaural beats** — independent left/right frequencies with live beat-frequency readout and brainwave band detection
+- 🧠 **Monroe-style brainwave bands** — Delta / Theta / Alpha / Beta / Gamma ranges with adjustable carrier (100–400Hz) and beat frequency, plus sleep / meditation / relaxation / focus presets
+- 🌈 **Noise generator** — white, pink, brown, blue, violet and grey noise, loudness-normalized
+- 🏟️ **Speaker test suite** — bass extension test (20–200Hz sweep + spot frequencies), instrument bass (bass guitar E1 41.2Hz, piano A0 27.5Hz, organ 32Hz, kick drum, 808), DJ/stage tests (pink noise calibration, 1kHz reference, L/R channel identification, phase test, full-range sweep), room-mode test, and looping synthesized demo clips (deep bass drop, double bass pluck, bass voice, stereo instrument placement, live drum kit, 808 groove, string ensemble)
+
+### Room mode test
+
+Play a 40–150Hz tone or a 20→200Hz sweep and walk around the room: loudest at walls and corners, weakest in the middle. A frequency that booms in the corner but fades in the center is a room mode at work. Calculate your own room modes with **frequency = 343 ÷ (2 × dimension)** for length, width and height.
+
+### Install
+
+Download the unsigned `SpeakerTest.ipa` from **Releases** and sideload it with LiveContainer or SideStore. Requires iOS 17+.
+
+**Keywords:** speaker test, tone generator, binaural beats, room mode, bass test, frequency sweep, noise generator, subwoofer test, headphone test, standing wave
+
+---
+
+<a id="中文"></a>
+
+## 中文
 
 > 夜里 800 米外的酒吧低音，偏偏只在我的房间里轰——一楼听不见，房间里睡不着。
 > 查完才知道是房间驻波在放大。于是自己做了这个 App：先测清房间哪个频率在共振、哪个位置最安静，再顺手把音响、耳机、声道、相位全测一遍。
