@@ -68,6 +68,27 @@ enum SpeakerTestSignal {
     case stringEnsemble // 试音模拟：弦乐群合奏长音和弦（通用和声进行）
 }
 
+
+/// 一帧可视化快照：左右声道波形包络（每列 min/max）+ 32 频段频谱电平（0~1）
+struct AudioVisualizationSnapshot {
+    let leftMin: [Float]
+    let leftMax: [Float]
+    let rightMin: [Float]
+    let rightMax: [Float]
+    /// 32 个对数频段（20Hz–16kHz）归一化电平，低频段细化
+    let spectrum: [Float]
+    /// 实际输出峰值（dBFS，未做显示增益）
+    let peakDB: Double
+
+    static let empty = AudioVisualizationSnapshot(
+        leftMin: [Float](repeating: 0, count: 160),
+        leftMax: [Float](repeating: 0, count: 160),
+        rightMin: [Float](repeating: 0, count: 160),
+        rightMax: [Float](repeating: 0, count: 160),
+        spectrum: [Float](repeating: 0, count: 32),
+        peakDB: -60)
+}
+
 /// 音频引擎：用 AVAudioEngine + AVAudioSourceNode 实时合成声音，不依赖任何音频文件。
 final class AudioEngineManager: ObservableObject {
 
@@ -251,8 +272,52 @@ final class AudioEngineManager: ObservableObject {
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
 
+    // MARK: - 实时波形/频谱可视化缓冲
+    // 音频线程把最终输出样本（已含音量/声道增益）批量写入环形缓冲，
+    // 界面 15fps 取快照。裸指针避免 Swift 数组并发读写 COW 问题；
+    // 锁只在每个渲染回调末尾和取快照时短暂持有，不逐样本加锁。
+    private let vizCapacity = 32768 // 约 0.74 秒，够 20Hz 频谱分析
+    private let vizLeft: UnsafeMutablePointer<Float>
+    private let vizRight: UnsafeMutablePointer<Float>
+    private let vizStagingCapacity = 8192
+    private let vizStagingLeft: UnsafeMutablePointer<Float>
+    private let vizStagingRight: UnsafeMutablePointer<Float>
+    private var vizWriteIndex = 0
+    private var vizFilled = 0
+    private let vizLock = NSLock()
+    // 以下仅主线程取快照时使用（显示增益平滑 / 频谱衰减保持 / Hann 窗缓存）
+    private var vizGain: Double = 1
+    private var vizSpectrumSmooth = [Float](repeating: 0, count: 32)
+    private var vizWindow: [Double] = []
+    private var vizFFTSize = 0
+    private var vizFFTRev: [Int] = []
+    private var vizFFTTwiddleReal: [Double] = []
+    private var vizFFTTwiddleImag: [Double] = []
+    /// 32 个频谱频段中心频率：20Hz–16kHz 对数分布，低频段间隔小、细化
+    static let spectrumFrequencies: [Double] =
+        (0..<32).map { 20.0 * pow(800.0, Double($0) / 31.0) }
+
     init() {
+        vizLeft = UnsafeMutablePointer<Float>.allocate(capacity: vizCapacity)
+        vizRight = UnsafeMutablePointer<Float>.allocate(capacity: vizCapacity)
+        vizLeft.initialize(repeating: 0, count: vizCapacity)
+        vizRight.initialize(repeating: 0, count: vizCapacity)
+        vizStagingLeft = UnsafeMutablePointer<Float>.allocate(capacity: vizStagingCapacity)
+        vizStagingRight = UnsafeMutablePointer<Float>.allocate(capacity: vizStagingCapacity)
+        vizStagingLeft.initialize(repeating: 0, count: vizStagingCapacity)
+        vizStagingRight.initialize(repeating: 0, count: vizStagingCapacity)
         setupEngine()
+    }
+
+    deinit {
+        vizLeft.deinitialize(count: vizCapacity)
+        vizRight.deinitialize(count: vizCapacity)
+        vizStagingLeft.deinitialize(count: vizStagingCapacity)
+        vizStagingRight.deinitialize(count: vizStagingCapacity)
+        vizLeft.deallocate()
+        vizRight.deallocate()
+        vizStagingLeft.deallocate()
+        vizStagingRight.deallocate()
     }
 
     // MARK: - 引擎搭建
@@ -312,6 +377,7 @@ final class AudioEngineManager: ObservableObject {
     }
 
     func start() {
+        clearVisualization()
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default)
@@ -400,12 +466,190 @@ final class AudioEngineManager: ObservableObject {
         return sin(phase) * exp(-local * 9)
     }
 
+
+    // MARK: - 可视化快照（主线程调用，15fps）
+
+    private func clearVisualization() {
+        vizLock.lock()
+        vizWriteIndex = 0
+        vizFilled = 0
+        vizLock.unlock()
+        vizGain = 1
+        vizSpectrumSmooth = [Float](repeating: 0, count: 32)
+    }
+
+    /// 音频线程：把本回调暂存的样本批量写入环形缓冲
+    private func appendVisualization(count: Int) {
+        guard count > 0 else { return }
+        vizLock.lock()
+        var remaining = count
+        var offset = 0
+        while remaining > 0 {
+            let chunk = min(remaining, vizCapacity - vizWriteIndex)
+            vizLeft.advanced(by: vizWriteIndex)
+                .update(from: vizStagingLeft.advanced(by: offset), count: chunk)
+            vizRight.advanced(by: vizWriteIndex)
+                .update(from: vizStagingRight.advanced(by: offset), count: chunk)
+            vizWriteIndex = (vizWriteIndex + chunk) % vizCapacity
+            offset += chunk
+            remaining -= chunk
+        }
+        vizFilled = min(vizFilled + count, vizCapacity)
+        vizLock.unlock()
+    }
+
+    /// 取一帧快照：波形取最近约 93ms（4096 样本）做 min/max 包络并过零触发对齐，
+    /// 频谱对最近 16384 样本（约 371ms，20Hz 约 7 个周期）做 FFT，
+    /// 按 32 个对数频段取峰值。16384 点 FFT 在 15fps 下开销很小。
+    func visualizationSnapshot(columns: Int = 160) -> AudioVisualizationSnapshot {
+        let wanted = 16384
+        vizLock.lock()
+        let count = min(vizFilled, wanted)
+        var left = [Float](repeating: 0, count: count)
+        var right = [Float](repeating: 0, count: count)
+        if count > 0 {
+            let start = (vizWriteIndex - count + vizCapacity) % vizCapacity
+            for i in 0..<count {
+                let idx = (start + i) % vizCapacity
+                left[i] = vizLeft[idx]
+                right[i] = vizRight[idx]
+            }
+        }
+        vizLock.unlock()
+        guard count >= 1024 else { return .empty }
+
+        // 波形窗口 + 过零触发（找最近的上升过零点对齐，波形不乱跳）
+        let windowSize = min(4096, count)
+        let latestStart = count - windowSize
+        var waveStart = latestStart
+        let earliest = max(1, latestStart - 2048)
+        if latestStart >= earliest {
+            var i = latestStart
+            while i >= earliest {
+                let prev = (Double(left[i - 1]) + Double(right[i - 1])) / 2
+                let cur = (Double(left[i]) + Double(right[i])) / 2
+                if prev < 0 && cur >= 0 { waveStart = i; break }
+                i -= 1
+            }
+        }
+
+        // 峰值与显示增益（平滑自动增益：小音量也看得清，峰值 dB 仍报实际值）
+        var peak: Double = 0
+        for i in waveStart..<(waveStart + windowSize) {
+            peak = max(peak, Double(abs(left[i])), Double(abs(right[i])))
+        }
+        let targetGain = peak > 0.001 ? min(0.88 / peak, 16.0) : 1.0
+        vizGain += (targetGain - vizGain) * 0.35
+        let gain = Float(vizGain)
+
+        // min/max 包络降采样到 columns 列
+        var leftMin = [Float](repeating: 0, count: columns)
+        var leftMax = [Float](repeating: 0, count: columns)
+        var rightMin = [Float](repeating: 0, count: columns)
+        var rightMax = [Float](repeating: 0, count: columns)
+        for col in 0..<columns {
+            let segStart = waveStart + windowSize * col / columns
+            let segEnd = max(segStart + 1, waveStart + windowSize * (col + 1) / columns)
+            var lMin: Float = .greatestFiniteMagnitude
+            var lMax: Float = -.greatestFiniteMagnitude
+            var rMin: Float = .greatestFiniteMagnitude
+            var rMax: Float = -.greatestFiniteMagnitude
+            for i in segStart..<min(segEnd, waveStart + windowSize) {
+                lMin = min(lMin, left[i]); lMax = max(lMax, left[i])
+                rMin = min(rMin, right[i]); rMax = max(rMax, right[i])
+            }
+            leftMin[col] = lMin * gain; leftMax[col] = lMax * gain
+            rightMin[col] = rMin * gain; rightMax[col] = rMax * gain
+        }
+
+        // 频谱：单声道混合 + Hann 窗 + FFT，32 个对数频段取峰值幅度。
+        // （单点 Goertzel 在高频段会落在 Hann 主瓣零点上漏检纯音，必须整段 FFT 取峰值。）
+        var fftSize = 1024
+        while fftSize * 2 <= count { fftSize *= 2 }
+        if vizFFTSize != fftSize {
+            vizFFTSize = fftSize
+            vizWindow = (0..<fftSize).map {
+                0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(fftSize - 1))
+            }
+            let bits = Int(log2(Double(fftSize)))
+            vizFFTRev = (0..<fftSize).map { i in
+                var reversed = 0
+                var value = i
+                for _ in 0..<bits {
+                    reversed = (reversed << 1) | (value & 1)
+                    value >>= 1
+                }
+                return reversed
+            }
+            vizFFTTwiddleReal = (0..<(fftSize / 2)).map {
+                cos(2 * Double.pi * Double($0) / Double(fftSize))
+            }
+            vizFFTTwiddleImag = (0..<(fftSize / 2)).map {
+                -sin(2 * Double.pi * Double($0) / Double(fftSize))
+            }
+        }
+        var re = [Double](repeating: 0, count: fftSize)
+        var im = [Double](repeating: 0, count: fftSize)
+        let fftStart = count - fftSize
+        for i in 0..<fftSize {
+            re[vizFFTRev[i]] = (Double(left[fftStart + i]) + Double(right[fftStart + i]))
+                / 2 * vizWindow[i]
+        }
+        var length = 2
+        while length <= fftSize {
+            let half = length / 2
+            let step = fftSize / length
+            var start = 0
+            while start < fftSize {
+                for k in 0..<half {
+                    let twiddle = k * step
+                    let wr = vizFFTTwiddleReal[twiddle]
+                    let wi = vizFFTTwiddleImag[twiddle]
+                    let even = start + k
+                    let odd = start + k + half
+                    let vr = re[odd] * wr - im[odd] * wi
+                    let vi = re[odd] * wi + im[odd] * wr
+                    re[odd] = re[even] - vr
+                    im[odd] = im[even] - vi
+                    re[even] += vr
+                    im[even] += vi
+                }
+                start += length
+            }
+            length *= 2
+        }
+        var bandAmplitude = [Double](repeating: 0, count: 32)
+        let bandRatio = pow(800.0, 1.0 / 31.0)
+        for bin in 1..<(fftSize / 2) {
+            let freq = Double(bin) * sampleRate / Double(fftSize)
+            if freq < 16 || freq > 18000 { continue }
+            let band = min(max(Int((log(freq / 20.0) / log(bandRatio)).rounded()), 0), 31)
+            let amplitude = 4 * hypot(re[bin], im[bin]) / Double(fftSize)
+            if amplitude > bandAmplitude[band] { bandAmplitude[band] = amplitude }
+        }
+        var spectrum = [Float](repeating: 0, count: 32)
+        for band in 0..<32 {
+            let levelDB = 20 * log10(max(bandAmplitude[band] * vizGain, 1e-6))
+            let normalized = Float(min(max((levelDB + 55) / 55, 0), 1))
+            // 快攻慢放，柱子不闪烁
+            vizSpectrumSmooth[band] = max(normalized, vizSpectrumSmooth[band] * 0.84)
+            spectrum[band] = vizSpectrumSmooth[band]
+        }
+
+        return AudioVisualizationSnapshot(
+            leftMin: leftMin, leftMax: leftMax,
+            rightMin: rightMin, rightMax: rightMax,
+            spectrum: spectrum,
+            peakDB: 20 * log10(max(peak, 1e-6)))
+    }
+
     // MARK: - 实时渲染（音频线程）
 
     private func render(frameCount: AVAudioFrameCount, audioBufferList: UnsafeMutablePointer<AudioBufferList>) {
         let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
         let frames = Int(frameCount)
         let twoPi = 2.0 * Double.pi
+        var stagingCount = 0
 
         for frame in 0..<frames {
             // 1. 生成样本（双耳节拍左右不同，其余模式左右相同）
@@ -834,18 +1078,24 @@ final class AudioEngineManager: ObservableObject {
                 }
             }
 
-            // 3. 写入左右声道
+            // 3. 写入左右声道，并暂存一份给波形/频谱可视化
+            let leftOut = Float(leftSample * audioVolume * 0.9 * leftGain)
+            let rightOut = Float(rightSample * audioVolume * 0.9 * rightGain)
             for (channelIndex, buffer) in ablPointer.enumerated() {
                 guard let data = buffer.mData else { continue }
                 let pointer = data.assumingMemoryBound(to: Float.self)
-                if channelIndex == 0 {
-                    pointer[frame] = Float(leftSample * audioVolume * 0.9 * leftGain)
-                } else {
-                    pointer[frame] = Float(rightSample * audioVolume * 0.9 * rightGain)
-                }
+                pointer[frame] = channelIndex == 0 ? leftOut : rightOut
+            }
+            vizStagingLeft[stagingCount] = leftOut
+            vizStagingRight[stagingCount] = rightOut
+            stagingCount += 1
+            if stagingCount >= vizStagingCapacity {
+                appendVisualization(count: stagingCount)
+                stagingCount = 0
             }
 
             sampleTime += 1.0 / sampleRate
         }
+        appendVisualization(count: stagingCount)
     }
 }

@@ -20,136 +20,6 @@ extension View {
 }
 
 
-// MARK: - 动态波形（播放时动，停止静止）
-
-/// 顶部卡片的动态波形：播放时 15fps TimelineView + Canvas，未播放时静态绘制一次不重绘。
-/// 纯音/扫频流动正弦、双耳/门罗左右双波、噪声均衡器柱；停止时静止低振幅。
-struct WaveformView: View, Equatable {
-    let isPlaying: Bool
-    let mode: SoundMode
-    /// 纯音频率（扫频时传起止频率的几何平均）
-    let frequency: Double
-    let leftFrequency: Double
-    let rightFrequency: Double
-    let beatFrequency: Double
-    let noiseColor: NoiseColor
-    let volume: Double
-
-    var body: some View {
-        Group {
-            if isPlaying {
-                TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { timeline in
-                    waveformCanvas(time: timeline.date.timeIntervalSinceReferenceDate)
-                }
-            } else {
-                // 未播放：静态绘制一次，不启动 TimelineView，避免滚动时持续重绘
-                waveformCanvas(time: 0)
-            }
-        }
-        .frame(height: 56)
-        .accessibilityHidden(true)
-    }
-
-    private func waveformCanvas(time: Double) -> some View {
-            Canvas { context, size in
-                let ampScale = isPlaying ? (0.45 + 0.55 * volume) : 0.3
-                switch mode {
-                case .tone, .sweep, .speakerTest:
-                    let path = sinePath(size: size,
-                                        cycles: cycles(for: frequency),
-                                        phase: time * 2.4,
-                                        ampScale: ampScale)
-                    context.stroke(path,
-                                   with: .color(.cyan.opacity(isPlaying ? 0.95 : 0.55)),
-                                   style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                case .binaural, .monroe:
-                    // 左右双波：右波相位速度随差频错开，差频越大错位越快
-                    let beatSpeed = min(max(beatFrequency, 0), 40) * 0.35
-                    let leftPath = sinePath(size: size,
-                                            cycles: cycles(for: leftFrequency),
-                                            phase: time * 2.0,
-                                            ampScale: ampScale * 0.75)
-                    let rightPath = sinePath(size: size,
-                                             cycles: cycles(for: rightFrequency),
-                                             phase: time * (2.0 + beatSpeed),
-                                             ampScale: ampScale * 0.75)
-                    context.stroke(leftPath,
-                                   with: .color(.cyan.opacity(isPlaying ? 0.9 : 0.5)),
-                                   style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                    context.stroke(rightPath,
-                                   with: .color(.pink.opacity(isPlaying ? 0.9 : 0.5)),
-                                   style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                case .noise:
-                    drawNoiseBars(context: context, size: size, time: time, ampScale: ampScale)
-                }
-            }
-    }
-
-    /// 频率越高，波形周期数越多（对数映射 20Hz→1.5 个周期，20kHz→9 个周期）
-    private func cycles(for freq: Double) -> Double {
-        let clamped = min(max(freq, 20), 20000)
-        let t = (log10(clamped) - log10(20.0)) / (log10(20000.0) - log10(20.0))
-        return 1.5 + t * 7.5
-    }
-
-    private func sinePath(size: CGSize, cycles: Double, phase: Double, ampScale: Double) -> Path {
-        var path = Path()
-        let steps = 60
-        let midY = size.height / 2
-        let amp = size.height * 0.42 * CGFloat(ampScale)
-        for i in 0...steps {
-            let ratio = Double(i) / Double(steps)
-            let x = size.width * CGFloat(ratio)
-            let y = midY + amp * CGFloat(sin(ratio * cycles * 2 * Double.pi - phase))
-            if i == 0 { path.move(to: CGPoint(x: x, y: y)) }
-            else { path.addLine(to: CGPoint(x: x, y: y)) }
-        }
-        return path
-    }
-
-    private var noiseBarColor: Color {
-        switch noiseColor {
-        case .white: return .gray
-        case .pink: return .pink
-        case .brown: return .brown
-        case .blue: return .blue
-        case .violet: return .purple
-        case .grey: return .gray.opacity(0.75)
-        }
-    }
-
-    private func drawNoiseBars(context: GraphicsContext, size: CGSize, time: Double, ampScale: Double) {
-        let barCount = 20
-        let spacing: CGFloat = 3
-        let barWidth = (size.width - spacing * CGFloat(barCount - 1)) / CGFloat(barCount)
-        for i in 0..<barCount {
-            let ratio = Double(i) / Double(barCount - 1) // 0=低频端 1=高频端
-            // 按噪声颜色做频谱倾斜：棕/粉红低频高，蓝/紫高频高，白/灰平坦
-            let tilt: Double
-            switch noiseColor {
-            case .brown: tilt = 1.15 - ratio * 0.75
-            case .pink: tilt = 1.05 - ratio * 0.45
-            case .blue: tilt = 0.55 + ratio * 0.6
-            case .violet: tilt = 0.4 + ratio * 0.85
-            case .white, .grey: tilt = 0.9
-            }
-            let wave = isPlaying
-                ? 0.58 + 0.27 * sin(time * 7.0 + Double(i) * 1.7)
-                       + 0.15 * sin(time * 11.3 + Double(i) * 0.63)
-                : 0.45 + 0.18 * sin(Double(i) * 1.7)
-            let level = min(max(wave * tilt * ampScale, 0.08), 1.0)
-            let barHeight = size.height * CGFloat(level)
-            let x = CGFloat(i) * (barWidth + spacing)
-            let rect = CGRect(x: x,
-                              y: (size.height - barHeight) / 2,
-                              width: barWidth,
-                              height: barHeight)
-            context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
-                         with: .color(noiseBarColor.opacity(isPlaying ? 0.9 : 0.5)))
-        }
-    }
-}
-
 struct ContentView: View {
     @StateObject private var audio = AudioEngineManager()
     @State private var frequencyText: String = "49"
@@ -284,37 +154,12 @@ struct ContentView: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
-            WaveformView(isPlaying: audio.isPlaying,
-                         mode: audio.soundMode,
-                         frequency: waveformFrequency,
-                         leftFrequency: waveformLeftFrequency,
-                         rightFrequency: waveformRightFrequency,
-                         beatFrequency: waveformBeatFrequency,
-                         noiseColor: audio.noiseColor,
-                         volume: audio.volume)
-                .equatable()
+            RealWaveformView(audio: audio, isPlaying: audio.isPlaying)
             Text(subtitleText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
                 .card(cornerRadius: 20)
-    }
-
-    // 波形动画参数（按模式取对应频率）
-    private var waveformFrequency: Double {
-        audio.soundMode == .speakerTest ? audio.speakerTestFrequency
-            : audio.soundMode == .sweep
-            ? sqrt(max(audio.sweepStartFrequency, 1) * max(audio.sweepEndFrequency, 1))
-            : audio.frequency
-    }
-    private var waveformLeftFrequency: Double {
-        audio.soundMode == .monroe ? audio.monroeLeftFrequency : audio.leftFrequency
-    }
-    private var waveformRightFrequency: Double {
-        audio.soundMode == .monroe ? audio.monroeRightFrequency : audio.rightFrequency
-    }
-    private var waveformBeatFrequency: Double {
-        audio.soundMode == .monroe ? audio.monroeBeatFrequency : audio.beatFrequency
     }
 
     private var displayText: String {
