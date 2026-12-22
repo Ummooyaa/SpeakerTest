@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "1.3"
+    CURRENT_PROJECT_VERSION: "4"
 
 targets:
   SpeakerTest:
@@ -17,6 +17,10 @@ targets:
     platform: iOS
     sources:
       - Sources
+    preBuildScripts:
+      - name: Decode App Icon
+        script: |
+          base64 -D -i "$SRCROOT/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png.b64.txt" -o "$SRCROOT/Sources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
     info:
       path: Sources/Info.plist
       properties:
@@ -31,7 +35,8 @@ targets:
         PRODUCT_NAME: SpeakerTest
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         CODE_SIGNING_ALLOWED: NO
         CODE_SIGNING_REQUIRED: NO
 
