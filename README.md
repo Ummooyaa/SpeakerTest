@@ -4,7 +4,7 @@
 
 **一款为低频驻波而生、顺手把音响耳机全测一遍的 iOS 小工具**
 
-[![Version](https://img.shields.io/badge/版本-1.3-blue)]()
+[![Version](https://img.shields.io/badge/版本-1.3.1-blue)]()
 [![Platform](https://img.shields.io/badge/平台-iOS%2017%2B-lightgrey)]()
 [![License](https://img.shields.io/badge/原创项目-非%20Fork-green)]()
 
@@ -166,6 +166,7 @@ open SpeakerTest.xcodeproj
 
 | 版本 | 内容 |
 |---|---|
+| **1.3.1** | 滚动流畅度优化：波形降至 15fps、未播放时静态不重绘、懒加载列表、去卡片阴影 |
 | **1.3** | 新增音响测试模式（低音下潜 / 乐器低频 / DJ 舞台 / 驻波 / 八段试音模拟循环片段） |
 | **1.2** | App 图标、双耳节拍、门罗脑波独立模式、噪声六色、播放波形动画、界面汉化 |
 | **1.1** | 房间实测尺寸 3.4×2.85×2.8m，共振预设精确化（50.4/60.2/61.3…） |

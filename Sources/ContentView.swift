@@ -10,7 +10,6 @@ struct CardModifier: ViewModifier {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: cornerRadius))
-            .shadow(color: .black.opacity(0.06), radius: 4, y: 2)
     }
 }
 
@@ -23,9 +22,9 @@ extension View {
 
 // MARK: - 动态波形（播放时动，停止静止）
 
-/// 顶部卡片的动态波形：30fps TimelineView + Canvas。
+/// 顶部卡片的动态波形：播放时 15fps TimelineView + Canvas，未播放时静态绘制一次不重绘。
 /// 纯音/扫频流动正弦、双耳/门罗左右双波、噪声均衡器柱；停止时静止低振幅。
-struct WaveformView: View {
+struct WaveformView: View, Equatable {
     let isPlaying: Bool
     let mode: SoundMode
     /// 纯音频率（扫频时传起止频率的几何平均）
@@ -37,9 +36,22 @@ struct WaveformView: View {
     let volume: Double
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { timeline in
+        Group {
+            if isPlaying {
+                TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { timeline in
+                    waveformCanvas(time: timeline.date.timeIntervalSinceReferenceDate)
+                }
+            } else {
+                // 未播放：静态绘制一次，不启动 TimelineView，避免滚动时持续重绘
+                waveformCanvas(time: 0)
+            }
+        }
+        .frame(height: 56)
+        .accessibilityHidden(true)
+    }
+
+    private func waveformCanvas(time: Double) -> some View {
             Canvas { context, size in
-                let time = isPlaying ? timeline.date.timeIntervalSinceReferenceDate : 0
                 let ampScale = isPlaying ? (0.45 + 0.55 * volume) : 0.3
                 switch mode {
                 case .tone, .sweep, .speakerTest:
@@ -71,9 +83,6 @@ struct WaveformView: View {
                     drawNoiseBars(context: context, size: size, time: time, ampScale: ampScale)
                 }
             }
-        }
-        .frame(height: 56)
-        .accessibilityHidden(true)
     }
 
     /// 频率越高，波形周期数越多（对数映射 20Hz→1.5 个周期，20kHz→9 个周期）
@@ -85,7 +94,7 @@ struct WaveformView: View {
 
     private func sinePath(size: CGSize, cycles: Double, phase: Double, ampScale: Double) -> Path {
         var path = Path()
-        let steps = 120
+        let steps = 60
         let midY = size.height / 2
         let amp = size.height * 0.42 * CGFloat(ampScale)
         for i in 0...steps {
@@ -110,7 +119,7 @@ struct WaveformView: View {
     }
 
     private func drawNoiseBars(context: GraphicsContext, size: CGSize, time: Double, ampScale: Double) {
-        let barCount = 28
+        let barCount = 20
         let spacing: CGFloat = 3
         let barWidth = (size.width - spacing * CGFloat(barCount - 1)) / CGFloat(barCount)
         for i in 0..<barCount {
@@ -210,7 +219,7 @@ struct ContentView: View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 18) {
+                LazyVStack(spacing: 18) {
                     headerCard
                     playButton
                     modeSection
@@ -283,6 +292,7 @@ struct ContentView: View {
                          beatFrequency: waveformBeatFrequency,
                          noiseColor: audio.noiseColor,
                          volume: audio.volume)
+                .equatable()
             Text(subtitleText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -723,7 +733,7 @@ struct ContentView: View {
     }
 
     private var speakerTestSections: some View {
-        VStack(spacing: 18) {
+        LazyVStack(spacing: 18) {
             bassDiveSection
             instrumentSection
             djSection
