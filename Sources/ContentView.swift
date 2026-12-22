@@ -5,7 +5,7 @@ struct ContentView: View {
     @State private var frequencyText: String = "49"
     @FocusState private var frequencyFieldFocused: Bool
 
-    private let presets: [Double] = [40, 49, 57, 63, 75, 98, 114, 150, 200]
+    private let presets: [Double] = [40, 49, 57, 61.3, 75, 98, 114, 150, 200]
 
     var body: some View {
         NavigationStack {
@@ -176,7 +176,7 @@ struct ContentView: View {
     private var presetSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("房间共振参考预设").font(.headline)
-            Text("按 3.5m × 3m 房间估算：49、98Hz（长边），57、114Hz（宽边），63Hz（层高约 2.7m 时）。实际以扫频和移动位置对比为准。")
+            Text("按 3.5m × 3m × 2.8m 房间估算：49、98Hz（长边），57.2、114.3Hz（宽边），61.3、122.5Hz（层高 2.8m）。实际以扫频和移动位置对比为准。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
