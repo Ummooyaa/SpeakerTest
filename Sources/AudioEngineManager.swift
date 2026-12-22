@@ -410,7 +410,7 @@ final class AudioEngineManager: ObservableObject {
             // 1. 生成样本（双耳节拍左右不同，其余模式左右相同）
             var leftSample: Double = 0
             var rightSample: Double = 0
-            let sample: Double
+            var sample: Double = 0
             switch audioSoundMode {
             case .binaural, .monroe:
                 // 双耳节拍左右耳自由频率；门罗脑波左耳=载波、右耳=载波+差频
