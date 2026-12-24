@@ -100,6 +100,9 @@ struct ContentView: View {
                     if audio.soundMode == .sweep {
                         sweepSection
                     }
+                    if audio.soundMode == .antiPhase {
+                        antiPhaseSection
+                    }
                     if audio.soundMode == .binaural {
                         binauralSection
                     } else if audio.soundMode == .monroe {
@@ -170,6 +173,7 @@ struct ContentView: View {
         case .monroe: return "差频 \(formatFrequency(audio.monroeBeatFrequency))"
         case .noise: return audio.noiseColor.rawValue
         case .speakerTest: return audio.speakerTestName
+        case .antiPhase: return formatFrequency(audio.antiFrequency)
         }
     }
 
@@ -188,6 +192,8 @@ struct ContentView: View {
             return audio.noiseColor.desc
         case .speakerTest:
             return audio.speakerTestDetail
+        case .antiPhase:
+            return "反相抵消 · 相位 \(Int(audio.antiPhaseDegrees.rounded()))° · 抵消音量 \(Int(audio.antiVolume * 100))%"
         default:
             return audio.soundMode.rawValue
         }
@@ -310,6 +316,50 @@ struct ContentView: View {
                         .tint(abs(audio.frequency - preset) < 0.5 ? .blue : .secondary)
                 }
             }
+        }
+                .card()
+    }
+
+    // MARK: - 反相抵消（驻波抵消）
+
+    private var antiPhaseSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionTitle("反相抵消 Anti-Phase", icon: "speaker.slash.fill")
+            Text("播放与驻波同频的正弦波，靠相位对齐抵消轰鸣。没有麦克风反馈，要手动找最安静点：音响放床边或墙角，先小音量，慢慢拖相位到最安静，再微调频率和音量。换位置后要重新调。")
+                .font(.footnote).foregroundStyle(.secondary)
+            labeledSlider("抵消频率", value: formatFrequency(audio.antiFrequency),
+                          binding: Binding(get: { audio.antiFrequency },
+                                           set: { audio.antiFrequency = min(max($0, 20), 250) }),
+                          range: 20...250, step: 0.1)
+            HStack(spacing: 8) {
+                ForEach([-1.0, -0.5, -0.1, 0.1, 0.5, 1], id: \.self) { step in
+                    Button(step > 0 ? "+\(trim(step))" : trim(step)) {
+                        audio.antiFrequency = min(max(audio.antiFrequency + step, 20), 250)
+                    }
+                    .font(.footnote)
+                }
+            }
+            .buttonStyle(.bordered)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 10)], spacing: 10) {
+                ForEach([50.4, 60.2, 61.3, 100.9, 120.4, 122.5], id: \.self) { preset in
+                    Button(formatFrequency(preset)) { audio.antiFrequency = preset }
+                        .buttonStyle(.bordered)
+                        .tint(abs(audio.antiFrequency - preset) < 0.05 ? .blue : .secondary)
+                }
+            }
+            labeledSlider("相位", value: "\(Int(audio.antiPhaseDegrees.rounded()))°",
+                          binding: $audio.antiPhaseDegrees, range: 0...360, step: 1)
+            HStack(spacing: 10) {
+                ForEach([0.0, 90, 180, 270], id: \.self) { deg in
+                    Button("\(Int(deg))°") { audio.antiPhaseDegrees = deg }
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.bordered)
+            labeledSlider("抵消音量", value: "\(Int(audio.antiVolume * 100))%",
+                          binding: $audio.antiVolume, range: 0...1)
+            Text("调法：相位拖一圈，轰鸣最弱处就是抵消点；再把抵消音量加到刚好压住，多了反而更响。频率对不准时会出现一会儿响一会儿弱的拍频，微调 ±0.1Hz。")
+                .font(.footnote).foregroundStyle(.secondary)
         }
                 .card()
     }

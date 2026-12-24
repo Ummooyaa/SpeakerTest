@@ -4,7 +4,7 @@
 
 **一款为低频驻波而生、顺手把音响耳机全测一遍的 iOS 小工具**
 
-[![Version](https://img.shields.io/badge/版本-1.3.2-blue)]()
+[![Version](https://img.shields.io/badge/版本-1.4.0-blue)]()
 [![Platform](https://img.shields.io/badge/平台-iOS%2017%2B-lightgrey)]()
 [![License](https://img.shields.io/badge/原创项目-非%20Fork-green)]()
 
@@ -31,6 +31,7 @@ All sound is synthesized in real time with AVAudioEngine — no audio files, and
 - 🎧 **Binaural beats** — independent left/right frequencies with live beat-frequency readout and brainwave band detection
 - 🧠 **Monroe-style brainwave bands** — Delta / Theta / Alpha / Beta / Gamma ranges with adjustable carrier (100–400Hz) and beat frequency, plus sleep / meditation / relaxation / focus presets
 - 🌈 **Noise generator** — white, pink, brown, blue, violet and grey noise, loudness-normalized
+- 🔇 **Anti-phase cancellation** — adjustable-frequency (default 61Hz) sine wave with 0–360° phase and gain control to manually null out room-mode boom at your listening spot
 - 🏟️ **Speaker test suite** — bass extension test (20–200Hz sweep + spot frequencies), instrument bass (bass guitar E1 41.2Hz, piano A0 27.5Hz, organ 32Hz, kick drum, 808), DJ/stage tests (pink noise calibration, 1kHz reference, L/R channel identification, phase test, full-range sweep), room-mode test, and looping synthesized demo clips (deep bass drop, double bass pluck, bass voice, stereo instrument placement, live drum kit, 808 groove, string ensemble)
 
 ### Room mode test
@@ -58,7 +59,7 @@ Download the unsigned `SpeakerTest.ipa` from **Releases** and sideload it with L
 
 ## ✨ 功能总览
 
-六大模式并列，点开即用：
+七大模式并列，点开即用：
 
 | 模式 | 干什么的 | 亮点 |
 |---|---|---|
@@ -67,6 +68,7 @@ Download the unsigned `SpeakerTest.ipa` from **Releases** and sideload it with L
 | 🎧 **双耳节拍** | 左右耳不同频率 | 左右耳分别调节，实时显示差频及所属脑波区间，差频预设 2/4/6/10Hz |
 | 🧠 **门罗脑波** | 脑波区间调节 | 五大区间（见下表），区间内差频自由调，载波 100–400Hz |
 | 🌈 **噪声** | 六种颜色噪声 | 白 / 粉红 / 棕 / 蓝 / 紫 / 灰，响度归一化，防爆音 |
+| 🔇 **反相抵消** | 同频正弦波抵消驻波轰鸣 | 频率默认 61Hz 可微调 ±0.1Hz，相位 0–360° 平滑调节，抵消音量独立，带房间共振预设 |
 | 🏟️ **音响测试** | 子项目列表，点哪个测哪个 | 低音下潜、乐器低频、DJ 舞台测试、房间驻波、试音模拟片段 |
 
 播放时顶部卡片有**真实波形 + 频谱**：左右声道实际输出样本绘制的包络波形（青=左、粉=右，带过零触发和峰值 dB 显示），下方 32 频段对数频谱柱（20Hz–16kHz，低频段细化），根据实际声音情况实时变化，停止即静止。界面是普通 iOS 系统风格，轻量不卡。
@@ -166,6 +168,7 @@ open SpeakerTest.xcodeproj
 
 | 版本 | 内容 |
 |---|---|
+| **1.4.0** | 新增反相抵消模式：可调频率（默认 61Hz）+ 相位 0–360° + 抵消音量，手动对齐抵消房间驻波 |
 | **1.3.2** | 真实波形 + 频谱显示：左右声道实际样本包络波形（过零触发、峰值 dB）+ 32 频段对数频谱柱（低频细化），15fps 读取环形缓冲快照不卡顿 |
 | **1.3.1** | 滚动流畅度优化：波形降至 15fps、未播放时静态不重绘、懒加载列表、去卡片阴影 |
 | **1.3** | 新增音响测试模式（低音下潜 / 乐器低频 / DJ 舞台 / 驻波 / 八段试音模拟循环片段） |

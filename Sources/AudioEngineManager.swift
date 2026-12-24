@@ -20,6 +20,7 @@ enum SoundMode: String, CaseIterable, Identifiable {
     case monroe = "门罗脑波"
     case noise = "噪声"
     case speakerTest = "音响测试"
+    case antiPhase = "反相抵消"
 
     var id: String { rawValue }
 }
@@ -175,6 +176,21 @@ final class AudioEngineManager: ObservableObject {
         didSet { audioSweepDuration = sweepDuration }
     }
 
+    /// 反相抵消：抵消频率（默认房间层高共振约 61Hz）
+    @Published var antiFrequency: Double = 61 {
+        didSet { audioAntiFrequency = antiFrequency }
+    }
+
+    /// 反相抵消：相位偏移（度，0–360，默认 180° 反相）
+    @Published var antiPhaseDegrees: Double = 180 {
+        didSet { audioAntiPhaseTarget = antiPhaseDegrees * Double.pi / 180 }
+    }
+
+    /// 反相抵消：抵消音量增益（0–1，与主音量相乘）
+    @Published var antiVolume: Double = 0.6 {
+        didSet { audioAntiVolume = antiVolume }
+    }
+
     // MARK: - 音频线程状态
 
     private var audioFrequency: Double = 49
@@ -195,6 +211,10 @@ final class AudioEngineManager: ObservableObject {
     private var audioTestSweepEnd: Double = 200
     private var audioTestSweepDuration: Double = 30
     private var audioPhaseInverted: Bool = false
+    private var audioAntiFrequency: Double = 61
+    private var audioAntiPhaseTarget: Double = Double.pi
+    private var audioAntiPhaseCurrent: Double = Double.pi
+    private var audioAntiVolume: Double = 0.6
     private var testElapsed: Double = 0
 
     private var phase: Double = 0
@@ -690,6 +710,17 @@ final class AudioEngineManager: ObservableObject {
 
             case .noise:
                 sample = nextNoiseSample()
+
+            case .antiPhase:
+                // 反相抵消：同频正弦波 + 可调相位偏移，手动对齐到与驻波反相的位置
+                // 相位平滑逼近目标值，拖动滑杆时不爆音/不咔哒
+                var diff = audioAntiPhaseTarget - audioAntiPhaseCurrent
+                while diff > Double.pi { diff -= twoPi }
+                while diff < -Double.pi { diff += twoPi }
+                audioAntiPhaseCurrent += diff * 0.002
+                sample = sin(phase + audioAntiPhaseCurrent) * audioAntiVolume
+                phase += twoPi * audioAntiFrequency / sampleRate
+                if phase > twoPi { phase -= twoPi }
 
             case .speakerTest:
                 sample = 0
