@@ -31,9 +31,7 @@ final class SpectrumRecorder: ObservableObject {
     @Published var lastJSON: URL?
     @Published var status = "点开始监听看实时频谱"
 
-    private var engine = AVAudioEngine()
-    private var tapFormat: AVAudioFormat?
-    private var pendingRecording = false
+    private let engine = AVAudioEngine()
     private var fftSetup: FFTSetup?
     private let fftSize = 16384
     private var ring: [Float] = []
@@ -49,83 +47,34 @@ final class SpectrumRecorder: ObservableObject {
 
     func toggleMonitor() { isMonitoring ? stopAll() : start() }
 
+    // 1.6.2：启动路径逐字回退 1.5.3 实测能录的版本。
+    // 1.6.0/1.6.1 新增的 setActive(false)、setPreferredSampleRate、
+    // setPreferredInput、installTap(format:nil)、降级重试全部去掉，
+    // 只保留新 UI（曲线/瀑布/峰值）和回放切蓝牙。
     private func start() {
-        if AVAudioApplication.shared.recordPermission == .denied {
-            status = "没给麦克风权限：设置→LiveContainer→麦克风打开（容器里权限算宿主的）"
-            pendingRecording = false
-            return
-        }
         AVAudioApplication.requestRecordPermission { [weak self] granted in
             DispatchQueue.main.async {
                 guard let self else { return }
-                guard granted else {
-                    self.status = "没给麦克风权限：设置→LiveContainer→麦克风打开（容器里权限算宿主的）"
-                    self.pendingRecording = false
-                    return
-                }
-                self.attemptStart()
+                guard granted else { self.status = "没给麦克风权限，去设置里打开"; return }
+                do {
+                    let session = AVAudioSession.sharedInstance()
+                    try session.setCategory(.playAndRecord, mode: .measurement,
+                                            options: [.defaultToSpeaker])
+                    try session.setActive(true)
+                    let input = self.engine.inputNode
+                    let format = input.outputFormat(forBus: 0)
+                    self.fftSetup = vDSP_create_fftsetup(vDSP_Length(log2(Double(self.fftSize))), FFTRadix(kFFTRadix2))
+                    input.removeTap(onBus: 0)
+                    input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+                        self?.process(buffer: buffer, sampleRate: format.sampleRate)
+                    }
+                    self.engine.prepare()
+                    try self.engine.start()
+                    self.isMonitoring = true
+                    self.status = "监听中，1-1300Hz"
+                } catch { self.status = "启动失败：" + error.localizedDescription }
             }
         }
-    }
-
-    /// 会话配置逐级降级重试。1.6.0 的 .playAndRecord+.measurement+.allowBluetoothA2DP
-    /// 在 LiveContainer 里 engine.start 抛 'what'(2003329396)；1.5.3 的
-    /// .measurement+.defaultToSpeaker 是实测能启动的，放第一位。
-    /// 监听时没有声音输出，输出走扬声器不影响录制；回放仍切 .playback 走蓝牙。
-    private func attemptStart() {
-        let configs: [(AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)] = [
-            (.playAndRecord, .measurement, [.defaultToSpeaker]),
-            (.playAndRecord, .default, [.defaultToSpeaker]),
-            (.playAndRecord, .measurement, []),
-            (.record, .measurement, []),
-        ]
-        var lastError: Error?
-        var diag = ""
-        for (i, cfg) in configs.enumerated() {
-            do {
-                if i > 0 { engine = AVAudioEngine() }  // 失败后引擎状态不可信，重建
-                let session = AVAudioSession.sharedInstance()
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
-                try session.setCategory(cfg.0, mode: cfg.1, options: cfg.2)
-                try? session.setPreferredSampleRate(48000)
-                try session.setActive(true)
-                // 输入优先内置麦，避免蓝牙耳机 HFP 把采样率拉到 8/16k
-                if let builtIn = session.availableInputs?.first(where: { $0.portType == .builtInMic }) {
-                    try? session.setPreferredInput(builtIn)
-                }
-                let input = engine.inputNode
-                let outFmt = input.outputFormat(forBus: 0)
-                let inFmt = input.inputFormat(forBus: 0)
-                diag = "out \(Int(outFmt.sampleRate))Hz/\(outFmt.channelCount)ch in \(Int(inFmt.sampleRate))Hz/\(inFmt.channelCount)ch"
-                guard outFmt.sampleRate > 0, outFmt.channelCount > 0 else {
-                    throw NSError(domain: "SpectrumRecorder", code: -1,
-                                  userInfo: [NSLocalizedDescriptionKey: "输入格式无效（\(diag)），麦克风可能被宿主占用"])
-                }
-                if fftSetup == nil {
-                    fftSetup = vDSP_create_fftsetup(vDSP_Length(log2(Double(fftSize))), FFTRadix(kFFTRadix2))
-                }
-                input.removeTap(onBus: 0)
-                // format 传 nil 让系统选，采样率以实际 buffer 为准，避开格式不匹配的 'what'
-                input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, _ in
-                    self?.process(buffer: buffer, sampleRate: buffer.format.sampleRate)
-                }
-                engine.prepare()
-                try engine.start()
-                isMonitoring = true
-                status = "监听中，1–1300Hz（\(diag)）"
-                if pendingRecording {
-                    pendingRecording = false
-                    beginRecording(format: tapFormat ?? outFmt)
-                }
-                return
-            } catch {
-                lastError = error
-                engine.inputNode.removeTap(onBus: 0)
-                engine.stop()
-            }
-        }
-        pendingRecording = false
-        status = "启动失败：\(lastError?.localizedDescription ?? "未知")（\(diag)）"
     }
 
     private func stopAll() {
@@ -137,8 +86,6 @@ final class SpectrumRecorder: ObservableObject {
     }
 
     private func process(buffer: AVAudioPCMBuffer, sampleRate: Double) {
-        guard sampleRate > 0 else { return }
-        if tapFormat == nil { tapFormat = buffer.format }
         if isRecording, let file = writeFile { try? file.write(from: buffer) }
         guard let ch = buffer.floatChannelData?[0] else { return }
         let n = Int(buffer.frameLength)
@@ -290,17 +237,8 @@ final class SpectrumRecorder: ObservableObject {
     private func docs() -> URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
     private func startRecording() {
-        // 没监听先启动监听，成功后由 attemptStart 回调 beginRecording，
-        // 不能在引擎没起来时拿 outputFormat 建文件（可能是 0Hz 无效格式）
-        guard isMonitoring else { pendingRecording = true; start(); return }
-        beginRecording(format: tapFormat ?? engine.inputNode.outputFormat(forBus: 0))
-    }
-
-    private func beginRecording(format fmt: AVAudioFormat) {
-        guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
-            status = "录制启动失败：输入格式无效 \(Int(fmt.sampleRate))Hz/\(fmt.channelCount)ch"
-            return
-        }
+        if !isMonitoring { start() }
+        let fmt = engine.inputNode.outputFormat(forBus: 0)
         let name = "频谱录制-\(Int(Date().timeIntervalSince1970)).wav"
         let url = docs().appendingPathComponent(name)
         do {
