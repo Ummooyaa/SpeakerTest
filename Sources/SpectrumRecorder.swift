@@ -216,14 +216,14 @@ struct SpectrumRecorderView: View {
     @StateObject private var rec = SpectrumRecorder()
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("频谱录制 Spectrum", systemImage: "waveform.badge.magnifyingglass").font(.headline)
+            Label("频谱录制 Spectrum", systemImage: "waveform.badge.magnifyingglass").font(.title2.bold())
             HStack(alignment: .bottom, spacing: 2) {
                 ForEach(Array(rec.bars.enumerated()), id: \.offset) { _, v in
                     RoundedRectangle(cornerRadius: 1)
                         .fill(v > 0.75 ? Color.red : (v > 0.5 ? Color.orange : Color.green))
-                        .frame(maxWidth: .infinity, height: max(2, v * 110))
+                        .frame(maxWidth: .infinity, height: max(2, v * 260))
                 }
-            }.frame(height: 110)
+            }.frame(height: 260)
             Text("10Hz ——— 1000Hz（对数）  峰值 \(String(format: "%.1f", rec.peakFreq)) Hz")
                 .font(.footnote).foregroundStyle(.secondary)
             HStack(spacing: 10) {
@@ -241,6 +241,6 @@ struct SpectrumRecorderView: View {
                 if let wav = rec.lastWav { ShareLink(item: wav) { Text("导出") } }
             }
             Text(rec.status).font(.footnote).foregroundStyle(.secondary)
-        }.card()
+        }.card(cornerRadius: 24)
     }
 }

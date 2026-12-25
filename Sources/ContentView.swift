@@ -85,13 +85,36 @@ struct ContentView: View {
         MonroePreset(name: "专注 Beta 贝塔", carrier: 200, beat: 18, icon: "target"),
     ]
 
+    @State private var selectedPage: Int = 0
+
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
+            TabView(selection: $selectedPage) {
+                mainPage.tag(0)
+                spectrumPage.tag(1)
+            }
+            .tabViewStyle(.page(indexDisplayMode: .always))
+            .indexViewStyle(.page(backgroundDisplayMode: .always))
+        }
+        .onChange(of: audio.frequency) { _, newValue in
+            if focusedField != .frequency {
+                frequencyText = formatFrequencyInput(newValue)
+            }
+        }
+        .onChange(of: audio.leftFrequency) { _, newValue in
+            if focusedField != .left { leftText = formatFrequencyInput(newValue) }
+        }
+        .onChange(of: audio.rightFrequency) { _, newValue in
+            if focusedField != .right { rightText = formatFrequencyInput(newValue) }
+        }
+    }
+
+    /// 第一页：测音响全部原有功能（纵向滚动）
+    private var mainPage: some View {
             ScrollView {
                 LazyVStack(spacing: 18) {
                     headerCard
-                    SpectrumRecorderView()
                     playButton
                     modeSection
                     if audio.soundMode == .tone {
@@ -122,18 +145,21 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+                .padding(.bottom, 28)
             }
-        }
-        .onChange(of: audio.frequency) { _, newValue in
-            if focusedField != .frequency {
-                frequencyText = formatFrequencyInput(newValue)
+    }
+
+    /// 第二页：频谱录制单独大卡片（左右滑动切换，整页大卡）
+    private var spectrumPage: some View {
+        ScrollView {
+            VStack(spacing: 18) {
+                SpectrumRecorderView()
+                Text("左右滑动切换：左页测音响，右页频谱录制。")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-        }
-        .onChange(of: audio.leftFrequency) { _, newValue in
-            if focusedField != .left { leftText = formatFrequencyInput(newValue) }
-        }
-        .onChange(of: audio.rightFrequency) { _, newValue in
-            if focusedField != .right { rightText = formatFrequencyInput(newValue) }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .padding(.bottom, 28)
         }
     }
 
