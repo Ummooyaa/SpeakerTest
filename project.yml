@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    MARKETING_VERSION: "1.4.0"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.5.0"
+    CURRENT_PROJECT_VERSION: "8"
 
 targets:
   SpeakerTest:
@@ -28,6 +28,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
+        NSMicrophoneUsageDescription: 测房间低频频谱和录制声音用
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         UIRequiresFullScreen: true

@@ -91,6 +91,7 @@ struct ContentView: View {
             ScrollView {
                 LazyVStack(spacing: 18) {
                     headerCard
+                    SpectrumRecorderView()
                     playButton
                     modeSection
                     if audio.soundMode == .tone {
