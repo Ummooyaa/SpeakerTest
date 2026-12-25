@@ -11,8 +11,16 @@ workflows:
         script: xcodegen generate
       - name: Build unsigned IPA
         script: |
+          set -euo pipefail
           xcodebuild -project SpeakerTest.xcodeproj -scheme SpeakerTest -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
           APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-          mkdir -p Payload && cp -R "$APP_PATH" Payload/ && zip -r SpeakerTest.ipa Payload
+          test -n "$APP_PATH"
+          test -x "$APP_PATH/SpeakerTest"
+          ls -la "$APP_PATH"
+          rm -rf Payload SpeakerTest.ipa
+          mkdir -p Payload && cp -R "$APP_PATH" Payload/
+          test -x "Payload/SpeakerTest.app/SpeakerTest"
+          zip -r SpeakerTest.ipa Payload
+          unzip -l SpeakerTest.ipa | grep -E "Payload/SpeakerTest.app/SpeakerTest$"
     artifacts:
       - SpeakerTest.ipa

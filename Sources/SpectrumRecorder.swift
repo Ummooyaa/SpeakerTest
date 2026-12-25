@@ -39,7 +39,7 @@ final class SpectrumRecorder: ObservableObject {
                 do {
                     let session = AVAudioSession.sharedInstance()
                     try session.setCategory(.playAndRecord, mode: .measurement,
-                                            options: [.defaultToSpeaker, .allowBluetooth])
+                                            options: [.defaultToSpeaker, .allowBluetoothHFP])
                     try session.setActive(true)
                     let input = self.engine.inputNode
                     let format = input.outputFormat(forBus: 0)
@@ -221,7 +221,7 @@ struct SpectrumRecorderView: View {
                 ForEach(Array(rec.bars.enumerated()), id: \.offset) { _, v in
                     RoundedRectangle(cornerRadius: 1)
                         .fill(v > 0.75 ? Color.red : (v > 0.5 ? Color.orange : Color.green))
-                        .frame(maxWidth: .infinity, height: max(2, v * 260))
+                        .frame(maxWidth: .infinity, height: CGFloat(max(2, v * 260)))
                 }
             }.frame(height: 260)
             Text("10Hz ——— 1000Hz（对数）  峰值 \(String(format: "%.1f", rec.peakFreq)) Hz")
